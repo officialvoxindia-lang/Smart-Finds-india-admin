@@ -110,6 +110,7 @@ $("#logout").onclick = () => signOut(auth);
 $("#add").onsubmit = async e => {
   e.preventDefault();
   const f = e.target, data = Object.fromEntries(new FormData(f));
+  data.photo = data.photo.replace(/^https:\/\/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?.*?id=)([\w-]+).*/, "https://drive.google.com/thumbnail?id=$1&sz=w1000");
   if (!data.photo && !data.video) return say("Photo ya video ka URL daalein.");
   try {
     await addDoc(collection(db, "products"), {...data, created: serverTimestamp()});
