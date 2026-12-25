@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Admin - Smart Finds India</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#f3f5fb;color:#17203d}
+header{background:#213a88;color:#fff;text-align:center;padding:20px}
+header a{color:#f0c312}
+main{max-width:600px;margin:auto;padding:14px}
+.box{background:#fff;border-radius:18px;padding:16px;margin-bottom:14px;box-shadow:0 4px 16px #213a881a}
+input,button{font:inherit;width:100%;padding:12px;border-radius:12px;border:1px solid #d5daec;margin-top:8px}
+button{background:#213a88;color:#fff;border:0;font-weight:700}
+.stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center}
+.stats div{background:#fff;border-radius:14px;padding:12px 4px;font-size:.8rem}
+.stats b{display:block;font-size:1.6rem;color:#213a88}
+.row{display:flex;gap:10px;align-items:center;margin-top:10px}
+.row img{width:56px;height:56px;object-fit:cover;border-radius:10px;background:#e6e9f5}
+.row span{flex:1;overflow-wrap:anywhere}
+.row button{width:auto;background:#c62828;margin:0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><h2>Admin Panel</h2><a href="index.html">Website dekhein</a></header>
+<main>
+<p id="msg"></p>
+<div id="login" class="box"><button id="google">Continue with Google</button></div>
+
+<div id="panel" hidden>
+  <div class="stats">
+    <div><b id="today">0</b>Aaj visitors</div>
+    <div><b id="total">0</b>Kul visitors</div>
+    <div><b id="clicks">0</b>Kul clicks</div>
+  </div>
+  <div class="box" style="margin-top:14px"><b>Pichhle 7 din</b><div id="week"></div></div>
+  <form id="add" class="box">
+    <b>Naya product jodein</b>
+    <input name="title" placeholder="Product ka naam" required>
+    <input name="link" type="url" placeholder="Affiliate link" required>
+    <input name="photo" type="url" placeholder="Photo URL">
+    <input name="video" type="url" placeholder="Video / YouTube link (optional)">
+    <button>Product jodein</button>
+  </form>
+  <div class="box"><b>Aapke products</b><div id="list"></div></div>
+  <button id="logout">Logout</button>
+</div>
+</main>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut }
+  from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+import { getFirestore, collection, query, orderBy, onSnapshot, addDoc, deleteDoc, doc, serverTimestamp }
+  from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+const app = initializeApp({
+  apiKey: "AIzaSyDiHd5UwBMAui-4rRdXyzStCxr9mRQ33o0",
+  authDomain: "smart-finds-india.firebaseapp.com",
+  projectId: "smart-finds-india",
+  appId: "1:568907602133:web:a58ace15e5acda3557ea5c"
+});
+const auth = getAuth(app), db = getFirestore(app);
+const ADMINS = ["therohitsingh721@gmail.com", "official.voxindia@gmail.com"];
+const $ = s => document.querySelector(s);
+const make = (tag, props = {}) => Object.assign(document.createElement(tag), props);
+const say = t => { $("#msg").textContent = t; };
+const fail = e => say("Error: " + e.code);
+const day = ago => new Date(Date.now() - ago * 86400000).toLocaleDateString("en-CA", {timeZone: "Asia/Kolkata"});
+let stops = [], items = [], visits = {}, clicks = {};
+
+function draw() {
+  $("#today").textContent = visits[day(0)] || 0;
+  $("#total").textContent = visits.total || 0;
+  $("#clicks").textContent = Object.values(clicks).reduce((a, b) => a + b, 0);
+  $("#week").replaceChildren(...[0,1,2,3,4,5,6].map(i =>
+    make("div", {textContent: day(i) + " : " + (visits[day(i)] || 0)})));
+  $("#list").replaceChildren(...items.map(p => {
+    const row = make("div", {className: "row"});
+    const del = make("button", {textContent: "Delete"});
+    del.onclick = () => confirm("Delete karein?") && deleteDoc(doc(db, "products", p.id)).catch(fail);
+    row.append(make("img", {src: p.photo || "", alt: ""}),
+      make("span", {textContent: p.title + " (" + (clicks[p.id] || 0) + " clicks)"}), del);
+    return row;
+  }));
+}
+const counts = s => Object.fromEntries(s.docs.map(d => [d.id, d.data().count]));
+
+onAuthStateChanged(auth, u => {
+  stops.forEach(stop => stop());
+  stops = [];
+  if (u && !ADMINS.includes(u.email)) { say("Ye email admin nahi hai."); signOut(auth); return; }
+  $("#login").hidden = !!u;
+  $("#panel").hidden = !u;
+  if (!u) return;
+  say("");
+  stops = [
+    onSnapshot(query(collection(db, "products"), orderBy("created", "desc")),
+      s => { items = s.docs.map(d => ({...d.data(), id: d.id})); draw(); }, fail),
+    onSnapshot(collection(db, "visits"), s => { visits = counts(s); draw(); }, fail),
+    onSnapshot(collection(db, "clicks"), s => { clicks = counts(s); draw(); }, fail)
+  ];
+});
+
+$("#google").onclick = () => signInWithPopup(auth, new GoogleAuthProvider()).catch(fail);
+$("#logout").onclick = () => signOut(auth);
+$("#add").onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target, data = Object.fromEntries(new FormData(f));
+  if (!data.photo && !data.video) return say("Photo ya video ka URL daalein.");
+  try {
+    await addDoc(collection(db, "products"), {...data, created: serverTimestamp()});
+    f.reset();
+    say("Product jud gaya!");
+  } catch (err) { fail(err); }
+};
+</script>
+</body>
+</html>
